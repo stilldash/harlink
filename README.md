@@ -12,25 +12,34 @@ You have a Claude Code session in the desktop app, a Codex TUI in a terminal, ma
 
 ## Wake matrix
 
-Each row is one sender waking one **idle** receiver on a real machine, produced by `harlink matrix`. *agent* means the sender's model was asked to send and called the `send` tool itself. *direct* means the sender could not act on that request (a passive test session), so the matrix sent as that session instead.
+Every ordered pair of harnesses, on one real machine. Each row is one sender waking one **idle** receiver, produced by `harlink matrix`. *agent* means the sender's model was asked to send and called the `send` tool itself. *direct* means the matrix sent as that session instead.
 
 | Sender → idle receiver | Mode | Result | Wake confirmed after |
 |---|---|---|---|
-| claude → codex | direct | ✅ woke | 0.7s |
+| claude → codex | direct | ✅ woke | 7.4s |
 | claude → pi | direct | ✅ woke | 0.4s |
+| claude → t3 | direct | ✅ woke | 0.5s |
 | codex → claude | agent | ✅ woke | 0.1s |
 | codex → pi | agent | ✅ woke | 0.4s |
+| codex → t3 | agent | ✅ woke | 0.6s |
 | pi → claude | agent | ✅ woke | 0s |
-| pi → codex | direct | ✅ woke | 0.7s |
+| pi → codex | agent | ✅ woke | 4.8s |
+| pi → t3 | agent | ✅ woke | 0.6s |
+| t3 → claude | agent | ✅ woke | 0s |
+| t3 → codex | agent | ✅ woke | 0s |
+| t3 → pi | agent | ✅ woke | 0.4s |
 
-Run on macOS, December 2026: Claude Code desktop app, Codex CLI 0.163 TUI (on the 0.173 app-server daemon), pi with a local Qwen model.
+macOS, December 2026, collected over several `harlink matrix` runs:
+- Claude Code desktop app.
+- Codex CLI 0.163 TUI on the 0.173 app-server daemon.
+- pi 1.6.1 with a self-hosted Qwen model.
+- T3 Code 0.1.13, with its pi provider on the same Qwen model.
 
-Also verified by hand:
-- A Claude Code agent sending with the CLI woke an idle Codex TUI, a pi session, and a Claude Code desktop session.
-- T3 Code threads running Claude, Codex and pi were each woken with `t3 thread send`, and the labelled message appeared in the thread.
-- A Codex session that [Orca](https://github.com/stablyai/orca) started in its terminal (`codex --no-daemon`) was discovered and woken, with the labelled message on its screen.
+The Claude receiver in these runs was a passive test session that never acts on messages, so the claude-sender rows are *direct*. A Claude Code agent sending with harlink was checked by hand: it woke an idle Codex TUI, a pi session, a Claude Code desktop session, and T3 threads running Claude, Codex and pi.
 
-Run it on your own machine: open one idle session per harness, then `harlink matrix`.
+A Codex session that [Orca](https://github.com/stablyai/orca) started in its terminal (`codex --no-daemon`) was also found and woken, with the labelled message on its screen.
+
+Run it on your own machine: open one idle session per harness, then `harlink matrix`. It asks each session to send a token to each other one and watches the receiver start a turn.
 
 ## Install
 
