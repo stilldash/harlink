@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,19 @@ const piExt = () => join(piDir(), "extensions", `${APP}.ts`);
 const manifestPath = () => sub("install.json");
 
 interface Manifest { version: string; at: string; node: string; cli: string; steps: string[]; backups: string[] }
+
+/**
+ * The node binary to record in configs. Homebrew's execPath is a versioned Cellar path that
+ * disappears on upgrade, so prefer a stable symlink that resolves to the same binary.
+ */
+export function stableNode(): string {
+  const real = (p: string) => { try { return realpathSync(p); } catch { return ""; } };
+  const target = real(process.execPath);
+  let onPath = "";
+  try { onPath = execFileSync("/bin/sh", ["-c", "command -v node"], { encoding: "utf8" }).trim(); } catch {}
+  for (const c of ["/opt/homebrew/bin/node", "/usr/local/bin/node", onPath]) if (c && real(c) === target) return c;
+  return process.execPath;
+}
 
 export function cliPath(): string {
   return fileURLToPath(new URL("./cli.js", import.meta.url));
@@ -83,7 +96,7 @@ function unsetClaude(): string {
 }
 
 export async function install(opts: { dryRun?: boolean } = {}): Promise<string> {
-  const node = process.execPath, cli = cliPath();
+  const node = stableNode(), cli = cliPath();
   if (/[\\/]_npx[\\/]/.test(cli)) {
     return `This copy runs from the npx cache, which gets cleaned. Install it for good first:\n  npm install -g ${APP} && ${APP} install`;
   }

@@ -5,6 +5,8 @@ import { home } from "../paths.js";
 import type { Peer, PeerStatus } from "../types.js";
 import type { Adapter } from "./types.js";
 import { codexSession } from "./codex-ws.js";
+import { openRollouts, rolloutMeta, rolloutState, threadName } from "./codex-rollout.js";
+import { pidAlive } from "./util.js";
 
 export const controlSocket = () =>
   process.env.CODEX_CONTROL_SOCKET || join(home(), ".codex", "app-server-control", "app-server-control.sock");
@@ -29,36 +31,26 @@ export const codex: Adapter = {
   support: "verified",
   // `codex queue` re-checks for an idle thread about every 10 s.
   confirmMs: 15000,
-  async turnStartedSince(peer, since) {
-    try {
-      return await codexSession(controlSocket(), async rpc => {
-        const t = (await rpc({ method: "thread/read", params: { threadId: peer.id } }))?.thread;
-        return t?.status?.type === "active" || (t?.updatedAt ?? 0) * 1000 >= since;
-      });
-    } catch { return false; }
-  },
   async discover() {
-    const sock = controlSocket();
-    if (!existsSync(sock)) return [];
-    try {
-      return await codexSession(sock, async rpc => {
-        const loaded = await rpc({ method: "thread/loaded/list" });
-        const out: Peer[] = [];
-        for (const id of loaded?.data ?? []) {
-          const r = await rpc({ method: "thread/read", params: { threadId: id } }).catch(() => undefined);
-          if (interactive(r?.thread)) out.push(toPeer(r.thread));
-        }
-        return out;
-      });
-    } catch { return []; }
+    const daemon = await discoverDaemon();
+    const seen = new Set(daemon.map(p => p.id));
+    const standalone: Peer[] = [];
+    for (const r of openRollouts()) {
+      if (!r.id || seen.has(r.id)) continue;
+      seen.add(r.id);
+      const st = rolloutState(r.path);
+      standalone.push({ harness: "codex", id: r.id, name: threadName(r.id), cwd: rolloutMeta(r.path).cwd, pid: r.pid,
+        status: st.busy ? "busy" : "idle", address: r.path, support: "verified" });
+    }
+    return [...daemon, ...standalone];
   },
   async status(peer) {
-    try {
-      return await codexSession(controlSocket(), async rpc => {
-        const r = await rpc({ method: "thread/read", params: { threadId: peer.id } });
-        return mapStatus(r?.thread?.status?.type);
-      });
-    } catch { return "unknown"; }
+    if (peer.pid) return pidAlive(peer.pid) ? (rolloutState(peer.address!).busy ? "busy" : "idle") : "gone";
+    return daemonStatus(peer);
+  },
+  async turnStartedSince(peer, since) {
+    if (peer.pid) { const st = rolloutState(peer.address!); return st.busy || st.lastStartMs >= since; }
+    return daemonTurnStarted(peer, since);
   },
   deliver(peer, text) {
     return new Promise(resolve => {
@@ -69,3 +61,37 @@ export const codex: Adapter = {
     });
   },
 };
+
+async function discoverDaemon(): Promise<Peer[]> {
+  const sock = controlSocket();
+  if (!existsSync(sock)) return [];
+  try {
+    return await codexSession(sock, async rpc => {
+      const loaded = await rpc({ method: "thread/loaded/list" });
+      const out: Peer[] = [];
+      for (const id of loaded?.data ?? []) {
+        const r = await rpc({ method: "thread/read", params: { threadId: id } }).catch(() => undefined);
+        if (interactive(r?.thread)) out.push(toPeer(r.thread));
+      }
+      return out;
+    });
+  } catch { return []; }
+}
+
+async function daemonStatus(peer: Peer): Promise<PeerStatus> {
+  try {
+    return await codexSession(controlSocket(), async rpc => {
+      const r = await rpc({ method: "thread/read", params: { threadId: peer.id } });
+      return mapStatus(r?.thread?.status?.type);
+    });
+  } catch { return "unknown"; }
+}
+
+async function daemonTurnStarted(peer: Peer, since: number): Promise<boolean> {
+  try {
+    return await codexSession(controlSocket(), async rpc => {
+      const t = (await rpc({ method: "thread/read", params: { threadId: peer.id } }))?.thread;
+      return t?.status?.type === "active" || (t?.updatedAt ?? 0) * 1000 >= since;
+    });
+  } catch { return false; }
+}

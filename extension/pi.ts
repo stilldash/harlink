@@ -76,7 +76,12 @@ export default function (pi: any) {
 
     if (NODE !== "__NODE__" && pi.registerMcpServer) {
       try {
-        pi.registerMcpServer(APP, { command: NODE, args: [CLI, "mcp"], env: { [`${envPrefix}_SELF`]: `pi:${id}` } });
+        pi.registerMcpServer(APP, {
+          command: NODE, args: [CLI, "mcp"], env: { [`${envPrefix}_SELF`]: `pi:${id}` },
+          // Five small tools the model should see without searching.
+          exposure: "direct",
+          description: "Message other AI coding sessions on this computer (Claude Code, Codex, pi) and wake idle ones.",
+        });
       } catch { /* an mcp.json entry of the same name wins; that's fine */ }
     }
   });

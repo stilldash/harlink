@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tempHome } from "./helpers.js";
 import { tmp } from "./fakes.js";
-import { install, uninstall, stripBlock, codexBlock } from "../src/install.js";
+import { install, uninstall, stripBlock, codexBlock, stableNode } from "../src/install.js";
 import { APP } from "../src/name.js";
 
 function fakeHome() {
@@ -28,7 +28,7 @@ test("install is idempotent and surgical; uninstall reverses it and keeps user e
     assert.equal(toml.split(`# >>> ${APP} >>>`).length, 2);
     assert.match(toml, /default_tools_approval_mode = "approve"/);
     const ext = readFileSync(join(h, ".pi", "agent", "extensions", `${APP}.ts`), "utf8");
-    assert.ok(ext.includes(`const NODE = ${JSON.stringify(process.execPath)}`) && ext.includes(`const APP = "${APP}"`));
+    assert.ok(ext.includes(`const NODE = ${JSON.stringify(stableNode())}`) && ext.includes(`const APP = "${APP}"`));
     // the user edits Codex config after install
     writeFileSync(join(h, ".codex", "config.toml"), toml + '\n[profiles.fast]\nmodel = "z"\n');
     await uninstall();

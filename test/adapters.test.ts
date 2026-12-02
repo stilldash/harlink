@@ -31,6 +31,7 @@ test("claude: delivery to a missing socket fails cleanly", async () => {
 });
 
 test("codex: discovers interactive threads over the daemon socket and queues via the CLI", async () => {
+  process.env.CODEX_ROLLOUTS_FOR_TEST = "";
   const d = tmp(); process.env.CODEX_CONTROL_SOCKET = join(d, "ctl.sock");
   const daemon = await fakeCodexDaemon(process.env.CODEX_CONTROL_SOCKET, [
     { id: "t-1", name: "Fix flaky tests", cwd: "/w/api", status: { type: "idle" }, ephemeral: false, parentThreadId: null, canAcceptDirectInput: true },
@@ -47,8 +48,31 @@ test("codex: discovers interactive threads over the daemon socket and queues via
 });
 
 test("codex: no daemon socket means no peers, not an error", async () => {
+  process.env.CODEX_ROLLOUTS_FOR_TEST = "";
   process.env.CODEX_CONTROL_SOCKET = "/nonexistent/ctl.sock";
   assert.deepEqual(await codex.discover(), []);
+});
+
+test("codex: finds standalone (--no-daemon) sessions through their open rollout file", async () => {
+  const realHome = process.env.HOME; process.env.HOME = tempHome();
+  process.env.CODEX_CONTROL_SOCKET = "/nonexistent/ctl.sock";
+  const id = "01a23895-49ca-79b2-9834-0b15ed6fcd2a";
+  const dir = join(process.env.HOME!, ".codex", "sessions", "2026", "12", "02"); mkdirSync(dir, { recursive: true });
+  const path = join(dir, `rollout-2026-12-02T22-07-17-${id}.jsonl`);
+  const ev = (ts: string, type: string) => JSON.stringify({ timestamp: ts, type: "event_msg", payload: { type } });
+  writeFileSync(path, [JSON.stringify({ timestamp: "2026-12-02T21:07:17Z", type: "session_meta", payload: { id, cwd: "/w/orca" } }),
+    ev("2026-12-02T21:07:18Z", "task_started"), ev("2026-12-02T21:07:22Z", "task_complete")].join("\n") + "\n");
+  writeFileSync(join(process.env.HOME!, ".codex", "session_index.jsonl"), JSON.stringify({ id, thread_name: "Say ready", updated_at: "x" }) + "\n");
+  process.env.CODEX_ROLLOUTS_FOR_TEST = `${process.pid}=${path}`;
+  const peers = await codex.discover();
+  assert.deepEqual(peers.map(p => [p.id, p.name, p.cwd, p.status]), [[id, "Say ready", "/w/orca", "idle"]]);
+  const since = Date.now();
+  assert.equal(await codex.turnStartedSince(peers[0], since), false);
+  writeFileSync(path, ev(new Date(since + 10).toISOString(), "task_started") + "\n", { flag: "a" });
+  assert.equal(await codex.status(peers[0]), "busy");
+  assert.equal(await codex.turnStartedSince(peers[0], since), true);
+  assert.equal(await codex.status({ ...peers[0], pid: 999999 }), "gone");
+  process.env.CODEX_ROLLOUTS_FOR_TEST = ""; process.env.HOME = realHome;
 });
 
 test("pi: reads the extension registry, drops dead entries, delivers over its socket", async () => {
