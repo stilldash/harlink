@@ -71,3 +71,10 @@ test("a provider started by T3 Code is the T3 thread; leaked T3 env elsewhere is
 test("handles accept harness names with digits", () => {
   assert.deepEqual(parseHandle("t3:mcp:abc"), { harness: "t3", id: "mcp:abc" });
 });
+
+test("a pi session that T3 Code runs is its T3 thread", async () => {
+  const t3app = { pid: 50, command: "/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --require x" };
+  const env = { [`${ENV_PREFIX}_SELF`]: "pi:01a2388a-57ed" } as NodeJS.ProcessEnv;
+  const r = await resolveSelf({ env, ancestors: () => [{ pid: 40, command: "pi" }, t3app], t3Lookup: id => id === "01a2388a-57ed" ? "mcp:c346" : undefined });
+  assert.deepEqual(r, { harness: "t3", id: "mcp:c346" });
+});

@@ -79,3 +79,11 @@ export const t3: Adapter = {
     return mapStatus(t.status) === "busy" && Date.parse(t.updatedAt) >= since;
   },
 };
+
+/** The T3 thread whose provider session has this native id (a pi or Claude session id), if any. */
+export function t3ThreadFor(nativeId: string): string | undefined {
+  if (!/^[0-9a-zA-Z-]{8,}$/.test(nativeId) || !existsSync(dbPath())) return undefined;
+  const sql = `select thread_id from orchestration_v2_projection_provider_threads where payload_json like '%${nativeId}%' or provider_thread_id like '%${nativeId}%' limit 1`;
+  try { return execFileSync(sqliteBin(), ["-readonly", dbPath(), sql], { encoding: "utf8", timeout: 5000 }).trim() || undefined; }
+  catch { return undefined; }
+}

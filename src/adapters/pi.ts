@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { isT3App } from "../identity-t3.js";
 import { existsSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { sub } from "../paths.js";
@@ -7,6 +9,13 @@ import type { Adapter } from "./types.js";
 import { pidAlive, socketLine } from "./util.js";
 
 /** Our pi extension writes one registry file per live session here. */
+function parentIsT3(pid: number): boolean {
+  try {
+    const ppid = execFileSync("ps", ["-o", "ppid=", "-p", String(pid)], { encoding: "utf8" }).trim();
+    return isT3App(execFileSync("ps", ["-o", "command=", "-p", ppid], { encoding: "utf8" }));
+  } catch { return false; }
+}
+
 export const piRegistryDir = () => sub("peers", "pi");
 
 export interface PiRegistry { id: string; pid: number; cwd?: string; name?: string; socket: string; status?: string; lastTurnAt?: number }
@@ -36,6 +45,8 @@ export const pi: Adapter = {
         try { unlinkSync(join(piRegistryDir(), f)); } catch {}
         continue;
       }
+      // pi sessions that T3 Code runs are listed (and woken) as T3 threads instead.
+      if (parentIsT3(r.pid)) continue;
       out.push({ harness: "pi", id: r.id, name: r.name, cwd: r.cwd, pid: r.pid, status: mapStatus(r.status), address: r.socket, support: "verified" });
     }
     return out;

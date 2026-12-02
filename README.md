@@ -118,7 +118,7 @@ Override any limit in `~/.local/state/harlink/config.json`.
 - **Claude Code asks before the first tool call.** Allow `mcp__harlink__*` in your own Claude settings if you don't want the prompt. `install` does not touch your permissions.
 - **Codex records peer messages with the user role.** `codex queue` has no other role yet ([openai/codex#54991](https://github.com/openai/codex/issues/54991)). The label in the text is the only marker, which is why every message carries it.
 - **Codex can't tell if a TUI is still open.** A thread whose TUI was just closed stays loaded for a few minutes and can still be "woken" with nobody watching.
-- **T3 Code lists only recent threads.** Threads untouched for 24 hours are not listed (set `T3_RECENT_HOURS` to change that). A T3 thread is identified as a sender only when T3 itself started its Claude or pi process. A Codex thread inside T3 is seen as plain Codex, so a reply to it goes through `codex queue`, not through T3.
+- **T3 Code lists only recent threads.** Threads untouched for 24 hours are not listed (set `T3_RECENT_HOURS` to change that). A T3 thread is identified as a sender when T3 itself started its Claude or pi process. Sending from a Codex thread inside T3 was not tested.
 - **pi needs the bundled extension**, which `install` adds. Sessions started before the install are not visible until restarted.
 
 ## Other harnesses

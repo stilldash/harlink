@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { ENV_PREFIX } from "./name.js";
 import { readSession } from "./adapters/claude.js";
+import { t3ThreadFor } from "./adapters/t3.js";
+import { isT3App } from "./identity-t3.js";
+export { isT3App };
 import type { Harness, PeerRef } from "./types.js";
 
 const HARNESSES: Harness[] = ["claude", "codex", "pi", "t3", "human"];
 
-/** The T3 Code app process, which runs Claude, Codex and pi as providers. */
-export const isT3App = (command: string) => /\/T3 Code[^/]*\.app\/Contents\/MacOS\//.test(command);
 
 export function parseHandle(h: string): PeerRef | null {
   const m = /^([a-z][a-z0-9]*):(.+)$/.exec(h.trim());
@@ -51,6 +52,8 @@ export interface SelfOpts {
   meta?: any;
   env?: NodeJS.ProcessEnv;
   ancestors?: () => Proc[];
+  /** Map a provider session id to its T3 thread (tests inject this). */
+  t3Lookup?: (nativeId: string) => string | undefined;
 }
 
 export async function resolveSelf(opts: SelfOpts = {}): Promise<PeerRef> {
@@ -70,7 +73,12 @@ export async function resolveSelf(opts: SelfOpts = {}): Promise<PeerRef> {
     if (!h) continue;
     // A provider that T3 Code started: T3 gives it the thread id. Only trusted when the
     // harness's own parent is the T3 app, because env leaks into anything started below.
-    if (env.T3CODE_THREAD_ID && chain[i + 1] && isT3App(chain[i + 1].command)) return { harness: "t3", id: env.T3CODE_THREAD_ID };
+    const underT3 = !!chain[i + 1] && isT3App(chain[i + 1].command);
+    if (underT3 && env.T3CODE_THREAD_ID) return { harness: "t3", id: env.T3CODE_THREAD_ID };
+    if (underT3 && h === "pi" && selfEnv?.harness === "pi") {
+      const t = (opts.t3Lookup ?? t3ThreadFor)(selfEnv.id);
+      if (t) return { harness: "t3", id: t };
+    }
     if (h === "claude") {
       const s = readSession(p.pid);
       if (s?.sessionId) return { harness: "claude", id: s.sessionId, name: s.name?.replace(/^[○●◐◑◒◓•\s]+/u, "").trim() || undefined, cwd: s.cwd };
