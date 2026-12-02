@@ -1,0 +1,28 @@
+{
+  "name": "agent-wake-wip",
+  "version": "0.1.0",
+  "description": "Let AI coding-agent sessions in different harnesses message each other and wake idle sessions natively.",
+  "type": "module",
+  "bin": {
+    "agent-wake-wip": "dist/src/cli.js"
+  },
+  "files": [
+    "dist",
+    "extension",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test dist/test/*.test.js",
+    "prepublishOnly": "npm test"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
