@@ -25,6 +25,7 @@ Rules:
 |---|---|---|---|
 | Claude Code (desktop app Code tab, CLI) | verified | `~/.claude/sessions/<pid>.json` | one JSON line to the session's `messagingSocketPath` |
 | Codex (TUI, Codex app) | verified | `thread/loaded/list` on the shared app-server daemon's control socket, plus the open rollout file of `--no-daemon` sessions | `codex queue --thread <id> --message <text>` |
+| T3 Code | verified | recent threads from T3's state database (read-only) | `t3 thread send <thread> <text>` |
 | pi | verified | registry written by the bundled pi extension | the extension's Unix socket → `pi.sendMessage(..., {triggerTurn: true, deliverAs: "steer"})` |
 
 ## Wanted: community adapters

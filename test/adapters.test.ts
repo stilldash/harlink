@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { tempHome } from "./helpers.js";
 import { tmp, lineServer, fakeCodexDaemon, fakeCodexBin, fakeClaudeSession } from "./fakes.js";
@@ -88,4 +88,34 @@ test("pi: reads the extension registry, drops dead entries, delivers over its so
   assert.deepEqual(JSON.parse(srv.lines[0]), { text: "wake up" });
   assert.equal(await pi.status({ ...peers[0], id: "p2" }), "gone");
   srv.close();
+});
+
+test("t3: lists recent threads, sends with the CLI, confirms the run it started", async () => {
+  const d = tmp(); process.env.T3CODE_HOME = d;
+  mkdirSync(join(d, "userdata"), { recursive: true });
+  writeFileSync(join(d, "userdata", "statev2.sqlite"), "");
+  writeFileSync(join(d, "userdata", "server-runtime.json"), JSON.stringify({ pid: process.pid }));
+  const sq = join(d, "sqlite3");
+  writeFileSync(sq, `#!/bin/sh\necho '[{"id":"mcp:aaaa-1111","title":"api work","provider":"codex","cwd":"/w/api"}]'\n`); chmodSync(sq, 0o755);
+  process.env.T3_SQLITE_BIN = sq;
+  const state = join(d, "state"); writeFileSync(state, "completed");
+  const log = join(d, "argv.log"), bin = join(d, "t3");
+  writeFileSync(bin, `#!/bin/sh
+if [ "$2" = "send" ]; then for a in "$@"; do printf '%s\\n' "$a"; done > "${log}"; echo starting > "${state}"; echo '{"runId":"run-2","status":"starting"}'; exit 0; fi
+s=$(cat "${state}"); r=run-1; [ "$s" = starting ] && r=run-2
+echo "{\\"thread\\":{\\"status\\":\\"$s\\",\\"latestRunId\\":\\"$r\\",\\"updatedAt\\":\\"2026-01-01T00:00:00Z\\"}}"
+`); chmodSync(bin, 0o755);
+  process.env.T3_BIN = bin;
+  const { t3 } = await import("../src/adapters/t3.js");
+  const peers = await t3.discover();
+  assert.deepEqual(peers.map(p => [p.id, p.name, p.cwd, p.status]), [["mcp:aaaa-1111", "api work (codex)", "/w/api", "idle"]]);
+  const since = Date.now();
+  assert.equal(await t3.turnStartedSince(peers[0], since), false);
+  assert.equal((await t3.deliver(peers[0], "hi")).ok, true);
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["thread", "send", "mcp:aaaa-1111", "hi", "--json"]);
+  assert.equal(await t3.turnStartedSince(peers[0], since), true);
+  assert.equal(await t3.status(peers[0]), "busy");
+  writeFileSync(join(d, "userdata", "server-runtime.json"), JSON.stringify({ pid: 999999 }));
+  assert.deepEqual(await t3.discover(), []);
+  delete process.env.T3CODE_HOME; delete process.env.T3_BIN; delete process.env.T3_SQLITE_BIN;
 });

@@ -50,6 +50,10 @@ Known caveats, surfaced to users rather than hidden:
 - Codex sessions that run outside the shared daemon (`--no-daemon`, which Orca uses) are found through the rollout file the process keeps open (`lsof`), with status from its last `task_started`/`task_complete` event. `codex queue` reaches them the same way.
 - Codex has no "TUI attached" signal: a thread whose TUI was closed can stay loaded in the daemon for a few minutes and still accept a wake.
 
+## T3 Code (added 2026-12-02)
+
+T3 Code runs Claude, Codex and pi as providers behind its own threads, so it is a harness of its own (`t3:`). Discovery reads recent threads from `~/.t3/userdata/statev2.sqlite` with the `sqlite3` binary in read-only mode; status and wake go through the `t3` CLI, which queues the message as the next turn if the thread is busy. A provider process that T3 started gets `T3CODE_THREAD_ID`; we trust it only when the harness's parent process is the T3 app.
+
 ## Identity
 
 The sender is resolved, in order: explicit `--as` (CLI only, for tests and scripts); Codex MCP `tools/call._meta.threadId`; the `<APP>_SELF` env var that our pi extension passes to the MCP server it registers; the nearest harness ancestor process (a Claude pid maps to its sessions file; a Codex shell exposes `CODEX_THREAD_ID`). Env alone is not trusted because harnesses leak env into children they spawn (a Codex started from Claude sees Claude's variables). A process with no harness ancestor is `human`.

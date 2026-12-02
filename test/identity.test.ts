@@ -59,3 +59,15 @@ test("no harness anywhere is a human", async () => {
   const r = await resolveSelf({ env: {}, ancestors: () => [shell] });
   assert.equal(r.harness, "human");
 });
+
+test("a provider started by T3 Code is the T3 thread; leaked T3 env elsewhere is not", async () => {
+  const t3app = { pid: 50, command: "/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --require x" };
+  const env = { T3CODE_THREAD_ID: "mcp:abc" } as NodeJS.ProcessEnv;
+  assert.deepEqual(await resolveSelf({ env, ancestors: () => [{ pid: 40, command: "/Users/x/.local/bin/claude --output-format stream-json" }, t3app] }), { harness: "t3", id: "mcp:abc" });
+  const r = await resolveSelf({ env, ancestors: () => [{ pid: 41, command: "codex -a never" }, { pid: 42, command: "-zsh" }, t3app] });
+  assert.equal(r.harness, "codex");
+});
+
+test("handles accept harness names with digits", () => {
+  assert.deepEqual(parseHandle("t3:mcp:abc"), { harness: "t3", id: "mcp:abc" });
+});

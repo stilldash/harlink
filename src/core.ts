@@ -57,6 +57,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const HINTS: Record<string, string> = {
   claude: "Delivered to the session's socket, but no turn started. If that session runs in bypass-permissions mode or has crossSessionInbound set to \"hold\", Claude holds messages from other processes (the desktop app cannot show the approval dialog). Set crossSessionInbound to \"accept\" to allow them. The message is also in its inbox.",
   codex: "Queued with codex, but no turn started yet. Codex starts queued messages when the thread is idle; check the thread.",
+  t3: "Sent to T3 Code, but the thread did not start a run. Check the thread in T3.",
   pi: "Delivered to the pi extension, but no turn started. The model call may have failed.",
 };
 

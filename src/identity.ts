@@ -3,10 +3,13 @@ import { ENV_PREFIX } from "./name.js";
 import { readSession } from "./adapters/claude.js";
 import type { Harness, PeerRef } from "./types.js";
 
-const HARNESSES: Harness[] = ["claude", "codex", "pi", "human"];
+const HARNESSES: Harness[] = ["claude", "codex", "pi", "t3", "human"];
+
+/** The T3 Code app process, which runs Claude, Codex and pi as providers. */
+export const isT3App = (command: string) => /\/T3 Code[^/]*\.app\/Contents\/MacOS\//.test(command);
 
 export function parseHandle(h: string): PeerRef | null {
-  const m = /^([a-z]+):(.+)$/.exec(h.trim());
+  const m = /^([a-z][a-z0-9]*):(.+)$/.exec(h.trim());
   if (!m || !HARNESSES.includes(m[1] as Harness)) return null;
   return { harness: m[1] as Harness, id: m[2] };
 }
@@ -61,9 +64,13 @@ export async function resolveSelf(opts: SelfOpts = {}): Promise<PeerRef> {
   if (typeof tid === "string" && tid) return { harness: "codex", id: tid };
 
   const selfEnv = env[`${ENV_PREFIX}_SELF`] ? parseHandle(env[`${ENV_PREFIX}_SELF`]!) : null;
-  for (const p of (opts.ancestors ?? processAncestors)()) {
+  const chain = (opts.ancestors ?? processAncestors)();
+  for (const [i, p] of chain.entries()) {
     const h = harnessOf(p.command);
     if (!h) continue;
+    // A provider that T3 Code started: T3 gives it the thread id. Only trusted when the
+    // harness's own parent is the T3 app, because env leaks into anything started below.
+    if (env.T3CODE_THREAD_ID && chain[i + 1] && isT3App(chain[i + 1].command)) return { harness: "t3", id: env.T3CODE_THREAD_ID };
     if (h === "claude") {
       const s = readSession(p.pid);
       if (s?.sessionId) return { harness: "claude", id: s.sessionId, name: s.name?.replace(/^[○●◐◑◒◓•\s]+/u, "").trim() || undefined, cwd: s.cwd };
