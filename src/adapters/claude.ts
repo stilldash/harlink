@@ -10,7 +10,7 @@ export const sessionsDir = () => process.env.CLAUDE_SESSIONS_DIR || join(home(),
 
 interface SessionFile {
   pid: number; sessionId: string; cwd?: string; name?: string; status?: string;
-  messagingSocketPath?: string; kind?: string; entrypoint?: string;
+  messagingSocketPath?: string; kind?: string; entrypoint?: string; statusUpdatedAt?: number;
 }
 
 export function readSession(pid: number): SessionFile | undefined {
@@ -30,6 +30,12 @@ function toPeer(s: SessionFile): Peer {
 export const claude: Adapter = {
   harness: "claude",
   support: "verified",
+  confirmMs: 8000,
+  async turnStartedSince(peer, since) {
+    const s = peer.pid ? readSession(peer.pid) : undefined;
+    if (!s || s.sessionId !== peer.id) return false;
+    return s.status === "busy" || (s.statusUpdatedAt ?? 0) >= since;
+  },
   async discover() {
     let files: string[] = [];
     try { files = readdirSync(sessionsDir()).filter(f => /^\d+\.json$/.test(f)); } catch { return []; }

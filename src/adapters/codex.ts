@@ -27,6 +27,16 @@ const interactive = (t: any) => t && !t.ephemeral && !t.parentThreadId && t.canA
 export const codex: Adapter = {
   harness: "codex",
   support: "verified",
+  // `codex queue` re-checks for an idle thread about every 10 s.
+  confirmMs: 15000,
+  async turnStartedSince(peer, since) {
+    try {
+      return await codexSession(controlSocket(), async rpc => {
+        const t = (await rpc({ method: "thread/read", params: { threadId: peer.id } }))?.thread;
+        return t?.status?.type === "active" || (t?.updatedAt ?? 0) * 1000 >= since;
+      });
+    } catch { return false; }
+  },
   async discover() {
     const sock = controlSocket();
     if (!existsSync(sock)) return [];

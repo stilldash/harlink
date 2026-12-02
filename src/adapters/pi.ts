@@ -9,7 +9,7 @@ import { pidAlive, socketLine } from "./util.js";
 /** Our pi extension writes one registry file per live session here. */
 export const piRegistryDir = () => sub("peers", "pi");
 
-export interface PiRegistry { id: string; pid: number; cwd?: string; name?: string; socket: string; status?: string }
+export interface PiRegistry { id: string; pid: number; cwd?: string; name?: string; socket: string; status?: string; lastTurnAt?: number }
 
 const mapStatus = (s?: string): PeerStatus => (s === "idle" ? "idle" : s === "busy" ? "busy" : "unknown");
 
@@ -20,6 +20,11 @@ function read(id: string): PiRegistry | undefined {
 export const pi: Adapter = {
   harness: "pi",
   support: "verified",
+  confirmMs: 5000,
+  async turnStartedSince(peer, since) {
+    const r = read(peer.id);
+    return !!r && (r.status === "busy" || (r.lastTurnAt ?? 0) >= since);
+  },
   async discover() {
     let files: string[] = [];
     try { files = readdirSync(piRegistryDir()).filter(f => f.endsWith(".json")); } catch { return []; }
