@@ -22,7 +22,7 @@ test("harnessOf recognises the three binaries", () => {
   assert.equal(harnessOf("node /opt/homebrew/bin/pi"), "pi");
   assert.equal(harnessOf("pi --model qwen"), "pi");
   assert.equal(harnessOf("/bin/zsh -l"), undefined);
-  assert.equal(harnessOf("node /x/agent-wake-wip/dist/src/cli.js mcp"), undefined);
+  assert.equal(harnessOf("node /x/harlink/dist/src/cli.js mcp"), undefined);
 });
 
 test("codex MCP metadata wins", async () => {

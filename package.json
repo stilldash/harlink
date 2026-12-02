@@ -1,13 +1,32 @@
 {
-  "name": "agent-wake-wip",
+  "name": "harlink",
   "version": "0.1.0",
-  "description": "Let AI coding-agent sessions in different harnesses message each other and wake idle sessions natively.",
+  "description": "Let AI coding sessions (Claude Code, Codex, pi) message each other and wake idle ones. Local, no daemon.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "pi",
+    "mcp",
+    "agents",
+    "multi-agent",
+    "wake",
+    "inbox"
+  ],
+  "homepage": "https://github.com/stilldash/harlink#readme",
+  "bugs": {
+    "url": "https://github.com/stilldash/harlink/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stilldash/harlink.git"
+  },
+  "license": "MIT",
   "type": "module",
   "bin": {
-    "agent-wake-wip": "dist/src/cli.js"
+    "harlink": "dist/src/cli.js"
   },
   "files": [
-    "dist",
+    "dist/src",
     "extension",
     "README.md",
     "LICENSE"
@@ -20,7 +39,9 @@
     "test": "tsc -p . && node --test dist/test/*.test.js",
     "prepublishOnly": "npm test"
   },
-  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
