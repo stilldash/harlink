@@ -1,5 +1,7 @@
 # harlink
 
+[![npm](https://img.shields.io/npm/v/harlink)](https://www.npmjs.com/package/harlink) [![ci](https://github.com/stilldash/harlink/actions/workflows/ci.yml/badge.svg)](https://github.com/stilldash/harlink/actions/workflows/ci.yml) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Link your agent harnesses. Let your AI coding sessions message each other, and **wake the idle ones**, across Claude Code, Codex, pi and T3 Code.
 
 You have a Claude Code session in the desktop app, a Codex TUI in a terminal, maybe pi on a local model. Today you are the courier between them. With this installed, any of them can say "ask the Codex session in `api/` to run the migrations", and the idle Codex session actually starts a turn and gets to work.
