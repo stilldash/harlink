@@ -24,7 +24,7 @@ Rules:
 | Harness | Status | Discovery | Wake |
 |---|---|---|---|
 | Claude Code (desktop app Code tab, CLI) | verified | `~/.claude/sessions/<pid>.json` | one JSON line to the session's `messagingSocketPath` |
-| Codex (TUI, Codex app) | verified | `thread/loaded/list` on the shared app-server daemon's control socket | `codex queue --thread <id> --message <text>` |
+| Codex (TUI, Codex app) | verified | `thread/loaded/list` on the shared app-server daemon's control socket, plus the open rollout file of `--no-daemon` sessions | `codex queue --thread <id> --message <text>` |
 | pi | verified | registry written by the bundled pi extension | the extension's Unix socket → `pi.sendMessage(..., {triggerTurn: true, deliverAs: "steer"})` |
 
 ## Wanted: community adapters
@@ -39,4 +39,4 @@ These harnesses document a way to start a turn in an existing session. None is s
 | Qwen Code | `qwen serve` → `POST /session/:id/prompt` | Only sessions of the serve daemon, not a plain TUI. Enable its token. |
 | Gemini CLI, Cursor, Copilot CLI | none known | No documented way to wake an idle interactive session from outside. They can still send with the MCP tools and read `inbox`. |
 
-Agents inside Orca terminals need no adapter: they are the same Claude Code, Codex and pi sessions, reached the same way.
+Agents inside Orca terminals need no adapter: they are the same Claude Code, Codex and pi sessions. Orca starts Codex with `--no-daemon`; those sessions are found through their rollout file and woken with `codex queue` (verified).

@@ -41,13 +41,14 @@ Success: a developer installs it with one command, and from then on any agent ca
 | Harness | Discovery | Wake | Turn-started signal |
 |---|---|---|---|
 | Claude Code (desktop Code tab and CLI) | `~/.claude/sessions/<pid>.json`: `sessionId`, `cwd`, `name`, `status`, `messagingSocketPath`; live if the pid is alive | One JSON line `{"type":"user","message":{"role":"user","content":TEXT}}` to the session's messaging socket | `status` in the same file flips to `busy` |
-| Codex (TUI and app) | WebSocket over the app-server daemon control socket (`~/.codex/app-server-control/app-server-control.sock`): `thread/loaded/list`, `thread/read` | `codex queue --thread ID --message TEXT` | `thread/read` status leaves `idle` |
+| Codex (TUI and app) | WebSocket over the app-server daemon control socket (`~/.codex/app-server-control/app-server-control.sock`): `thread/loaded/list`, `thread/read`; standalone sessions through their open rollout file | `codex queue --thread ID --message TEXT` | `thread/read` status leaves `idle` |
 | pi | Registry file written by our pi extension (`peers/pi/<id>.json`) | Our extension's Unix socket; it calls `pi.sendMessage(..., {triggerTurn:true, deliverAs:"steer"})` | Extension updates its registry status on `agent_start` / `agent_end` |
 
 Known caveats, surfaced to users rather than hidden:
 - Claude: a receiver in bypass-permissions mode, or one with `crossSessionInbound: "hold"`, holds messages from unrelated processes, and the desktop app cannot show the approval dialog, so they expire after `dialogExpiry`. We detect a missing turn start and report `not_confirmed` with that hint. `doctor` reports the setting.
 - Codex: the queued message is recorded with the user role (openai/codex#54991). Our label is the only marker, so every message carries it.
-- Codex threads that run outside the shared daemon (old standalone TUIs) are not discoverable.
+- Codex sessions that run outside the shared daemon (`--no-daemon`, which Orca uses) are found through the rollout file the process keeps open (`lsof`), with status from its last `task_started`/`task_complete` event. `codex queue` reaches them the same way.
+- Codex has no "TUI attached" signal: a thread whose TUI was closed can stay loaded in the daemon for a few minutes and still accept a wake.
 
 ## Identity
 
