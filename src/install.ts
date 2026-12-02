@@ -1,0 +1,163 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { APP, VERSION } from "./name.js";
+import { home, sub, ensureDir, stateDir } from "./paths.js";
+import { readJson, writeJson } from "./store.js";
+import { listPeers } from "./core.js";
+import { controlSocket } from "./adapters/codex.js";
+import { sessionsDir } from "./adapters/claude.js";
+
+const BEGIN = `# >>> ${APP} >>>`;
+const END = `# <<< ${APP} <<<`;
+
+const claudeJson = () => join(home(), ".claude.json");
+const codexToml = () => join(home(), ".codex", "config.toml");
+const piDir = () => join(home(), ".pi", "agent");
+const piExt = () => join(piDir(), "extensions", `${APP}.ts`);
+const manifestPath = () => sub("install.json");
+
+interface Manifest { version: string; at: string; node: string; cli: string; steps: string[]; backups: string[] }
+
+export function cliPath(): string {
+  return fileURLToPath(new URL("./cli.js", import.meta.url));
+}
+const pkgRoot = () => join(dirname(cliPath()), "..", "..");
+
+function backup(file: string, m: Manifest) {
+  if (!existsSync(file) || m.backups.some(b => b.startsWith(file + "."))) return;
+  const b = `${file}.${APP}-backup-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  copyFileSync(file, b);
+  m.backups.push(b);
+}
+
+/** Remove our marked block (markers included) from a text file's content. */
+export function stripBlock(text: string): string {
+  const re = new RegExp(`\\n?${BEGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]*?${END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n?`, "g");
+  return text.replace(re, "\n").replace(/\n{3,}$/, "\n\n");
+}
+
+export function codexBlock(node: string, cli: string): string {
+  const q = (s: string) => JSON.stringify(s);
+  return [
+    BEGIN,
+    `# Added by \`${APP} install\`; \`${APP} uninstall\` removes this block.`,
+    `[mcp_servers.${q(APP)}]`,
+    `command = ${q(node)}`,
+    `args = [${q(cli)}, "mcp"]`,
+    `default_tools_approval_mode = "approve"`,
+    END,
+  ].join("\n");
+}
+
+function claudeCli(): string | undefined {
+  if (process.env.CLAUDE_BIN === "none") return undefined;
+  try { execFileSync(process.env.CLAUDE_BIN || "claude", ["--version"], { stdio: "ignore" }); return process.env.CLAUDE_BIN || "claude"; } catch { return undefined; }
+}
+
+function setClaude(node: string, cli: string, m: Manifest): string {
+  const bin = claudeCli();
+  if (bin) {
+    try { execFileSync(bin, ["mcp", "remove", "--scope", "user", APP], { stdio: "ignore" }); } catch {}
+    execFileSync(bin, ["mcp", "add", "--scope", "user", APP, "--", node, cli, "mcp"], { stdio: "ignore" });
+    return "Claude Code: MCP server added for your user (claude mcp add).";
+  }
+  const f = claudeJson();
+  backup(f, m);
+  const d = readJson<any>(f) ?? {};
+  d.mcpServers = { ...(d.mcpServers ?? {}), [APP]: { type: "stdio", command: node, args: [cli, "mcp"], env: {} } };
+  writeFileSync(f, JSON.stringify(d, null, 2));
+  return `Claude Code: mcpServers.${APP} set in ~/.claude.json.`;
+}
+
+function unsetClaude(): string {
+  const bin = claudeCli();
+  if (bin) {
+    try { execFileSync(bin, ["mcp", "remove", "--scope", "user", APP], { stdio: "ignore" }); return "Claude Code: MCP server removed."; } catch {}
+  }
+  const f = claudeJson();
+  const d = readJson<any>(f);
+  if (d?.mcpServers?.[APP]) { delete d.mcpServers[APP]; writeFileSync(f, JSON.stringify(d, null, 2)); return "Claude Code: MCP server removed."; }
+  return "Claude Code: nothing to remove.";
+}
+
+export async function install(opts: { dryRun?: boolean } = {}): Promise<string> {
+  const node = process.execPath, cli = cliPath();
+  if (/[\\/]_npx[\\/]/.test(cli)) {
+    return `This copy runs from the npx cache, which gets cleaned. Install it for good first:\n  npm install -g ${APP} && ${APP} install`;
+  }
+  const m: Manifest = readJson<Manifest>(manifestPath()) ?? { version: VERSION, at: "", node, cli, steps: [], backups: [] };
+  Object.assign(m, { version: VERSION, at: new Date().toISOString(), node, cli });
+  const out: string[] = [];
+  const has = (p: string) => existsSync(p);
+  if (opts.dryRun) {
+    return [`Would configure (node ${node}, cli ${cli}):`,
+      has(join(home(), ".claude")) || has(claudeJson()) ? "- Claude Code MCP server (user scope)" : "- Claude Code: not found, skipped",
+      has(join(home(), ".codex")) ? "- Codex: [mcp_servers] block in ~/.codex/config.toml" : "- Codex: not found, skipped",
+      has(piDir()) ? `- pi: ~/.pi/agent/extensions/${APP}.ts` : "- pi: not found, skipped"].join("\n");
+  }
+  ensureDir(stateDir());
+  const steps = new Set(m.steps);
+
+  if (has(join(home(), ".claude")) || has(claudeJson())) { out.push(setClaude(node, cli, m)); steps.add("claude"); }
+  else out.push("Claude Code: not found, skipped.");
+
+  if (has(join(home(), ".codex"))) {
+    const f = codexToml();
+    backup(f, m);
+    const cur = has(f) ? readFileSync(f, "utf8") : "";
+    const next = stripBlock(cur).replace(/\s*$/, "\n\n") + codexBlock(node, cli) + "\n";
+    writeFileSync(f, next.replace(/^\n+/, ""));
+    out.push("Codex: MCP server block added to ~/.codex/config.toml (tools pre-approved, no hooks).");
+    steps.add("codex");
+  } else out.push("Codex: not found, skipped.");
+
+  if (has(piDir())) {
+    mkdirSync(dirname(piExt()), { recursive: true });
+    const src = readFileSync(join(pkgRoot(), "extension", "pi.ts"), "utf8")
+      .replace('"__APP__"', JSON.stringify(APP)).replace('"__NODE__"', JSON.stringify(node)).replace('"__CLI__"', JSON.stringify(cli));
+    writeFileSync(piExt(), src);
+    out.push(`pi: extension written to ~/.pi/agent/extensions/${APP}.ts.`);
+    steps.add("pi");
+  } else out.push("pi: not found, skipped.");
+
+  m.steps = [...steps];
+  writeJson(manifestPath(), m);
+  out.push("", "Restart running sessions (or start new ones) to load the tools. Codex and Claude pick up the MCP server on start; pi loads the extension on start.");
+  return out.join("\n");
+}
+
+export async function uninstall(): Promise<string> {
+  const out: string[] = [];
+  out.push(unsetClaude());
+  const f = codexToml();
+  if (existsSync(f)) {
+    const cur = readFileSync(f, "utf8");
+    const next = stripBlock(cur);
+    if (next !== cur) { writeFileSync(f, next); out.push("Codex: block removed from ~/.codex/config.toml."); }
+    else out.push("Codex: nothing to remove.");
+  }
+  if (existsSync(piExt())) { rmSync(piExt()); out.push("pi: extension removed."); }
+  rmSync(manifestPath(), { force: true });
+  out.push(`Messages are kept in ${stateDir()}; delete that folder to remove them.`);
+  return out.join("\n");
+}
+
+export async function doctor(): Promise<string> {
+  const lines: string[] = [`${APP} ${VERSION} on node ${process.versions.node}`, `state: ${stateDir()}`];
+  const m = readJson<Manifest>(manifestPath());
+  lines.push(m ? `installed for: ${m.steps.join(", ") || "nothing"} (cli ${m.cli})` : "not installed (run install)");
+  if (m && m.cli !== cliPath()) lines.push(`! the installed MCP command points at ${m.cli}, but this copy is ${cliPath()}. Run install again.`);
+  lines.push(`claude sessions dir: ${existsSync(sessionsDir()) ? "found" : "missing"}`);
+  const settings = readJson<any>(join(home(), ".claude", "settings.json"));
+  const inbound = settings?.crossSessionInbound;
+  lines.push(`claude crossSessionInbound: ${inbound ?? "unset (default: deliver unless the receiver runs in bypass-permissions mode)"}`);
+  if (inbound === "hold" || inbound === "refuse") lines.push(`! Claude sessions will not wake from other processes until crossSessionInbound is "accept".`);
+  lines.push(`codex app-server daemon: ${existsSync(controlSocket()) ? "found" : "not running (Codex threads are discoverable only while the shared daemon runs)"}`);
+  lines.push(`pi extension: ${existsSync(piExt()) ? "installed" : "not installed"}`);
+  const peers = await listPeers();
+  const by = (h: string) => peers.filter(p => p.harness === h).length;
+  lines.push(`live sessions: claude ${by("claude")}, codex ${by("codex")}, pi ${by("pi")}`);
+  return lines.join("\n");
+}
