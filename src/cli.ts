@@ -7,7 +7,7 @@ import { renderInbox, renderPeers, renderReceipt } from "./render.js";
 const HELP = `${APP} ${VERSION}: message other AI coding sessions on this computer and wake idle ones.
 
 Usage:
-  ${APP} peers [--json]                 list live Claude Code, Codex and pi sessions
+  ${APP} peers [--json]                 list live Claude Code, Codex, pi, T3 Code and Antigravity sessions
   ${APP} send <to> <text...> [--no-wake] send a message (to = handle, name or folder)
   ${APP} inbox [--all] [--json]         read messages sent to you
   ${APP} reply <id> <text...>           answer a message

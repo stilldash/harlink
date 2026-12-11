@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added Antigravity (`agy`) adapter, sidecar Unix-socket bridge, `ANTIGRAVITY_CONVERSATION_ID` identity detection, and `install` / `uninstall` / `doctor` integration for cross-project and cross-harness messaging.
+- Enriched outgoing message sender metadata (`name` and `cwd`) from discovered peers when identity comes from an environment variable alone.
+
 ## 0.1.0 (2026-12-03)
 
 First release.

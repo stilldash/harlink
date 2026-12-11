@@ -23,6 +23,9 @@ test("harnessOf recognises the three binaries", () => {
   assert.equal(harnessOf("pi --model qwen"), "pi");
   assert.equal(harnessOf("/bin/zsh -l"), undefined);
   assert.equal(harnessOf("node /x/harlink/dist/src/cli.js mcp"), undefined);
+  assert.equal(harnessOf("agy"), "agy");
+  assert.equal(harnessOf("/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --override_ide_name antigravity"), "agy");
+  assert.equal(harnessOf("/usr/local/bin/language_server --override_ide_name antigravity --subclient_type hub"), "agy");
 });
 
 test("codex MCP metadata wins", async () => {
@@ -77,4 +80,28 @@ test("a pi session that T3 Code runs is its T3 thread", async () => {
   const env = { [`${ENV_PREFIX}_SELF`]: "pi:01a2388a-57ed" } as NodeJS.ProcessEnv;
   const r = await resolveSelf({ env, ancestors: () => [{ pid: 40, command: "pi" }, t3app], t3Lookup: id => id === "01a2388a-57ed" ? "mcp:c346" : undefined });
   assert.deepEqual(r, { harness: "t3", id: "mcp:c346" });
+});
+
+test("antigravity: resolves from ANTIGRAVITY_CONVERSATION_ID or _meta, ignores leaked env under codex", async () => {
+  assert.deepEqual(parseHandle("agy:7b2db812"), { harness: "agy", id: "7b2db812" });
+  const agyProc = { pid: 60, command: "/Applications/Antigravity.app/Contents/Resources/bin/language_server --override_ide_name antigravity" };
+  assert.deepEqual(
+    await resolveSelf({ env: { ANTIGRAVITY_CONVERSATION_ID: "conv-123" }, ancestors: () => [shell, agyProc] }),
+    { harness: "agy", id: "conv-123" },
+  );
+  assert.deepEqual(
+    await resolveSelf({ env: {}, ancestors: () => [agyProc] }),
+    { harness: "agy", id: "unknown" },
+  );
+  assert.deepEqual(
+    await resolveSelf({ meta: { conversationId: "conv-meta" }, env: {}, ancestors: () => [agyProc] }),
+    { harness: "agy", id: "conv-meta" },
+  );
+  assert.deepEqual(
+    await resolveSelf({
+      env: { CODEX_THREAD_ID: "t-9", ANTIGRAVITY_CONVERSATION_ID: "leaked" },
+      ancestors: () => [shell, { pid: 61, command: "codex -a never" }, agyProc],
+    }),
+    { harness: "codex", id: "t-9" },
+  );
 });

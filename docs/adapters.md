@@ -27,6 +27,7 @@ Rules:
 | Codex (TUI, Codex app) | verified | `thread/loaded/list` on the shared app-server daemon's control socket, plus the open rollout file of `--no-daemon` sessions | `codex queue --thread <id> --message <text>` |
 | T3 Code | verified | recent threads from T3's state database (read-only) | `t3 thread send <thread> <text>` |
 | pi | verified | registry written by the bundled pi extension | the extension's Unix socket → `pi.sendMessage(..., {triggerTurn: true, deliverAs: "steer"})` |
+| Antigravity (`agy`) | verified | `ConversationService/ListConversations` via the `harlink` sidecar's Unix socket | `agentapi send-message --as-user -- <id> <text>` via the sidecar |
 
 ## Wanted: community adapters
 
@@ -35,7 +36,6 @@ These harnesses document a way to start a turn in an existing session. None is s
 | Harness | Wake call | Notes |
 |---|---|---|
 | OpenCode | `POST /session/:id/prompt_async` (or plugin `promptAsync`) | Needs the server exposed (`opencode serve` or `--port`). |
-| Antigravity (agy) | `agy agentapi send-message <conversation_id> <prompt>` | The needed env is only given to sidecars and the agent's shell. |
 | Kimi Code | KAP `POST /api/v1/sessions/{id}/prompts` | Bearer token in `~/.kimi-code/server.token`. |
 | Qwen Code | `qwen serve` → `POST /session/:id/prompt` | Only sessions of the serve daemon, not a plain TUI. Enable its token. |
 | Gemini CLI, Cursor, Copilot CLI | none known | No documented way to wake an idle interactive session from outside. They can still send with the MCP tools and read `inbox`. |

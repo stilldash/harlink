@@ -54,6 +54,14 @@ Known caveats, surfaced to users rather than hidden:
 
 T3 Code runs Claude, Codex and pi as providers behind its own threads, so it is a harness of its own (`t3:`). Discovery reads recent threads from `~/.t3/userdata/statev2.sqlite` with the `sqlite3` binary in read-only mode; status and wake go through the `t3` CLI, which queues the message as the next turn if the thread is busy. A provider process that T3 started gets `T3CODE_THREAD_ID`; we trust it only when the harness's parent process is the T3 app.
 
+## Antigravity (added 2026-12-11)
+
+Antigravity's built-in `send_message` tool blocks cross-project messaging, and its `ANTIGRAVITY_LS_ADDRESS` / `ANTIGRAVITY_CSRF_TOKEN` / `agentapi` runtime environment is only injected into sidecars and agent shells — not into shared MCP servers or external processes. To keep `harlink` local-only with no TCP ports or user-managed daemons, `harlink install` registers an Antigravity sidecar (`~/.gemini/config/sidecars/harlink/` + `sidecars.harlink.enabled = true` in `~/.gemini/config/config.json`) that Antigravity App supervises alongside itself. The sidecar exposes a `0600` Unix socket (`/tmp/harlink-<uid>/agy-bridge.sock`) backed by `ConversationService/ListConversations`, `ConversationService/GetConversation`, and `agentapi send-message --as-user`.
+
+Verified caveats on Antigravity (hub-2.39.0):
+- `agentapi send-message` without `--as-user` returns success but does not wake idle top-level conversations, so delivery passes `--as-user` (recording the peer note as a user turn, with `[harlink]` framing marking it as from a peer).
+- Antigravity's global MCP server process does not receive `ANTIGRAVITY_CONVERSATION_ID`, so `install` also writes `~/.gemini/config/skills/harlink/SKILL.md` instructing Antigravity agents to run `harlink` commands in their shell where `ANTIGRAVITY_CONVERSATION_ID` is present.
+
 ## Identity
 
 The sender is resolved, in order: explicit `--as` (CLI only, for tests and scripts); Codex MCP `tools/call._meta.threadId`; the `<APP>_SELF` env var that our pi extension passes to the MCP server it registers; the nearest harness ancestor process (a Claude pid maps to its sessions file; a Codex shell exposes `CODEX_THREAD_ID`). Env alone is not trusted because harnesses leak env into children they spawn (a Codex started from Claude sees Claude's variables). A process with no harness ancestor is `human`.
@@ -113,7 +121,7 @@ interface Adapter {
   deliver(peer: Peer, text: string): Promise<{ ok: boolean; detail?: string }>;
 }
 ```
-A new harness is one file. OpenCode (`prompt_async`), Antigravity (`agy agentapi send-message`), Kimi (KAP HTTP) and Qwen Code (`qwen serve`) are documented as candidate community adapters in `docs/adapters.md`; none ships until someone verifies it with the wake matrix.
+A new harness is one file. OpenCode (`prompt_async`), Kimi (KAP HTTP) and Qwen Code (`qwen serve`) are documented as candidate community adapters in `docs/adapters.md`; none ships until someone verifies it with the wake matrix.
 
 ## Wake matrix
 

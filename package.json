@@ -1,11 +1,13 @@
 {
   "name": "harlink",
   "version": "0.1.0",
-  "description": "Let AI coding sessions (Claude Code, Codex, pi) message each other and wake idle ones. Local, no daemon.",
+  "description": "Let AI coding sessions (Claude Code, Codex, pi, T3 Code, Antigravity) message each other and wake idle ones.",
   "keywords": [
     "claude-code",
     "codex",
     "pi",
+    "t3-code",
+    "antigravity",
     "mcp",
     "agents",
     "multi-agent",
