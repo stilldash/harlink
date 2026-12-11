@@ -1,3 +1,4 @@
+import { APP } from "./name.js";
 import { ADAPTERS } from "./adapters/index.js";
 import type { Adapter } from "./adapters/types.js";
 import { checkWake, loadConfig, recordWake } from "./guards.js";
@@ -59,12 +60,18 @@ const HINTS: Record<string, string> = {
   codex: "Queued with codex, but no turn started yet. Codex starts queued messages when the thread is idle; check the thread.",
   t3: "Sent to T3 Code, but the thread did not start a run. Check the thread in T3.",
   pi: "Delivered to the pi extension, but no turn started. The model call may have failed.",
+  agy: "Delivered to Antigravity, but no turn started. Check that the harlink sidecar is enabled in ~/.gemini/config/config.json and Antigravity App is running. The message is also in its inbox.",
 };
 
 export interface SendOpts { wake?: boolean; inReplyTo?: string; hop?: number }
 
 export async function send(self: PeerRef, to: string | PeerRef, body: string, opts: SendOpts = {}): Promise<Message> {
-  if (self.id === "unknown") throw new Error(`Could not tell which ${self.harness} session you are. Run through the MCP tools, or pass --as harness:id.`);
+  if (self.id === "unknown") {
+    if (self.harness === "agy") {
+      throw new Error(`Could not tell which agy session you are. Run \`${APP}\` from your shell (where ANTIGRAVITY_CONVERSATION_ID is set), or pass --as agy:<id>.`);
+    }
+    throw new Error(`Could not tell which ${self.harness} session you are. Run through the MCP tools, or pass --as harness:id.`);
+  }
   if (!body.trim()) throw new Error("Message is empty.");
   const peers = await listPeers();
   let target: Peer | undefined;
@@ -72,9 +79,13 @@ export async function send(self: PeerRef, to: string | PeerRef, body: string, op
   if (typeof to === "string") { target = resolvePeer(to, peers); ref = target; }
   else { ref = to; target = peers.find(p => same(p, to)); }
   if (same(ref, self)) throw new Error("You can't send to yourself. Pick another session (call peers).");
+  const me = !self.name || !self.cwd ? peers.find(p => same(p, self)) : undefined;
+  const from: PeerRef = me
+    ? { harness: self.harness, id: self.id, name: self.name ?? me.name, cwd: self.cwd ?? me.cwd }
+    : self;
   const cfg = loadConfig();
   const m: Message = {
-    id: newId(), from: self, to: { harness: ref.harness, id: ref.id, name: ref.name, cwd: ref.cwd },
+    id: newId(), from, to: { harness: ref.harness, id: ref.id, name: ref.name, cwd: ref.cwd },
     body, hop: opts.hop ?? 1, inReplyTo: opts.inReplyTo, createdAt: new Date().toISOString(), wake: opts.wake !== false,
   };
   const finish = (r: Receipt) => { m.receipt = r; saveMessage(m); return m; };

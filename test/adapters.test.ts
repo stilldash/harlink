@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
+import http from "node:http";
+import { readFileSync, mkdirSync, writeFileSync, chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { tempHome } from "./helpers.js";
 import { tmp, lineServer, fakeCodexDaemon, fakeCodexBin, fakeClaudeSession } from "./fakes.js";
+import { ENV_PREFIX } from "../src/name.js";
 import { claude } from "../src/adapters/claude.js";
 import { codex } from "../src/adapters/codex.js";
 import { pi, piRegistryDir } from "../src/adapters/pi.js";
+import { agy, agyBridgeRegistryPath } from "../src/adapters/agy.js";
 
 test("claude: discovers only live sessions and writes the native line", async () => {
   const d = tmp(); process.env.CLAUDE_SESSIONS_DIR = join(d, "sessions");
@@ -118,4 +122,167 @@ echo "{\\"thread\\":{\\"status\\":\\"$s\\",\\"latestRunId\\":\\"$r\\",\\"updated
   writeFileSync(join(d, "userdata", "server-runtime.json"), JSON.stringify({ pid: 999999 }));
   assert.deepEqual(await t3.discover(), []);
   delete process.env.T3CODE_HOME; delete process.env.T3_BIN; delete process.env.T3_SQLITE_BIN;
+});
+
+test("agy: discovers sessions from bridge socket, delivers and confirms turn start", async () => {
+  const realHome = process.env.HOME;
+  const realLs = process.env.ANTIGRAVITY_LS_ADDRESS;
+  const realCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  process.env.HOME = tempHome();
+  try {
+    assert.deepEqual(await agy.discover(), []);
+    const d = tmp();
+    const sock = join(d, "agy.sock");
+    let convState = { summary: "Summary fallback", runState: "RUN_STATE_IDLE", updateTime: "2026-12-11T10:00:00Z" };
+    const calls: any[] = [];
+    const srv = await lineServer(sock, raw => {
+      const req = JSON.parse(raw);
+      calls.push(req);
+      if (req.op === "list") {
+        return JSON.stringify({
+          ok: true,
+          conversations: [
+            { id: "c-1", cwd: "/w/job-search", annotations: { title: "job search" }, state: convState },
+            { id: "c-2", metadata: { projectId: "outside-of-project" }, annotations: {}, state: { summary: "Quick chat", runState: "RUN_STATE_RUNNING" } },
+          ],
+        });
+      }
+      if (req.op === "get") {
+        return JSON.stringify({ ok: true, conversation: { id: req.id, state: convState } });
+      }
+      if (req.op === "send") {
+        return JSON.stringify({ ok: true });
+      }
+      return JSON.stringify({ ok: false, error: "bad op" });
+    });
+
+    // Dead bridge entry is ignored and cleaned up.
+    mkdirSync(join(agyBridgeRegistryPath(), ".."), { recursive: true });
+    writeFileSync(agyBridgeRegistryPath(), JSON.stringify({ pid: 999999, socket: sock }));
+    assert.deepEqual(await agy.discover(), []);
+    assert.equal(existsSync(agyBridgeRegistryPath()), false);
+
+    // Live bridge entry discovers both sessions and sends cleanly.
+    writeFileSync(agyBridgeRegistryPath(), JSON.stringify({ pid: process.pid, socket: sock }));
+    const peers = await agy.discover();
+    assert.deepEqual(peers.map(p => [p.id, p.name, p.cwd, p.status]), [
+      ["c-1", "job search", "/w/job-search", "idle"],
+      ["c-2", "Quick chat", undefined, "busy"],
+    ]);
+
+    const t0 = Date.parse("2026-12-11T10:00:05Z");
+    assert.equal((await agy.deliver(peers[0], "wake up")).ok, true);
+    assert.deepEqual(calls.at(-1), { op: "send", id: "c-1", text: "wake up" });
+    // Same updateTime and still idle -> not started yet.
+    assert.equal(await agy.turnStartedSince(peers[0], t0), false);
+    // Flip to running -> started.
+    convState = { summary: "Summary fallback", runState: "RUN_STATE_RUNNING", updateTime: "2026-12-11T10:00:06Z" };
+    assert.equal(await agy.turnStartedSince(peers[0], t0), true);
+    // Fast turn that already returned to idle with newer updateTime -> still confirmed.
+    convState = { summary: "Summary fallback", runState: "RUN_STATE_IDLE", updateTime: "2026-12-11T10:00:07Z" };
+    assert.equal(await agy.turnStartedSince(peers[0], t0), true);
+    srv.close();
+  } finally {
+    process.env.HOME = realHome;
+    if (realLs !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = realLs;
+    if (realCsrf !== undefined) process.env.ANTIGRAVITY_CSRF_TOKEN = realCsrf;
+  }
+});
+
+test("agy-sidecar: bridges ConversationService and agentapi over a Unix socket", async () => {
+  const realHome = process.env.HOME;
+  const realLs = process.env.ANTIGRAVITY_LS_ADDRESS;
+  const realCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  const h = tempHome();
+  process.env.HOME = h;
+  try {
+    const projDir = join(h, ".gemini", "config", "projects");
+    mkdirSync(projDir, { recursive: true });
+    writeFileSync(join(projDir, "proj-1.json"), JSON.stringify({
+      id: "proj-1",
+      projectResources: { resources: [{ gitFolder: { folderUri: pathToFileURL("/work/harlink").href } }] },
+    }));
+
+    const d = tmp();
+    const log = join(d, "agentapi.log");
+    const bin = join(d, "agentapi");
+    writeFileSync(bin, `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > "${log}"\necho ok\n`);
+    chmodSync(bin, 0o755);
+
+    const api = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", c => { body += c; });
+      req.on("end", () => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.url?.endsWith("/ListConversations")) {
+          const parsed = JSON.parse(body || "{}");
+          if (!parsed.pageToken) {
+            res.end(JSON.stringify({
+              conversations: [
+                { id: "conv-1", metadata: { projectId: "proj-1" }, annotations: { title: "harlink" }, state: { runState: "RUN_STATE_IDLE" } },
+                { id: "conv-child", metadata: { projectId: "proj-1", parentConversationId: "conv-1" }, state: { runState: "RUN_STATE_IDLE" } },
+              ],
+              nextPageToken: "p2",
+            }));
+          } else {
+            res.end(JSON.stringify({
+              conversations: [
+                { id: "conv-2", metadata: { projectId: "outside-of-project" }, state: { summary: "outside", runState: "RUN_STATE_RUNNING" } },
+              ],
+              nextPageToken: "",
+            }));
+          }
+          return;
+        }
+        if (req.url?.endsWith("/GetConversation")) {
+          const { conversationId } = JSON.parse(body || "{}");
+          res.end(JSON.stringify({ id: conversationId, state: { runState: "RUN_STATE_IDLE" } }));
+          return;
+        }
+        res.statusCode = 404;
+        res.end("{}");
+      });
+    });
+    await new Promise<void>(r => api.listen(0, "127.0.0.1", r));
+    const port = (api.address() as any).port;
+
+    const sidecarMod = await import(new URL("../../extension/agy-sidecar.mjs", import.meta.url).href);
+    process.env[`${ENV_PREFIX}_HOME`] = h;
+    process.env[`${ENV_PREFIX}_SOCK_DIR`] = d;
+    const bridge = await sidecarMod.startBridge({
+      lsAddress: `127.0.0.1:${port}`,
+      csrfToken: "tok",
+      home: h,
+      sockDir: d,
+      regDir: join(h, "peers", "agy"),
+      agentApiBin: bin,
+    });
+    try {
+      const peers = await agy.discover();
+      assert.deepEqual(peers.map(p => [p.id, p.name, p.cwd, p.status]), [
+        ["conv-1", "harlink", "/work/harlink", "idle"],
+        ["conv-2", "outside", undefined, "busy"],
+      ]);
+      assert.equal((await agy.deliver(peers[0], "hello agy")).ok, true);
+      assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), [
+        "send-message", "--as-user", "--", "conv-1", "hello agy",
+      ]);
+      assert.equal(await agy.status(peers[0]), "idle");
+    } finally {
+      bridge.close();
+      api.close();
+    }
+    assert.equal(existsSync(bridge.socket), false);
+    assert.equal(existsSync(bridge.regFile), false);
+  } finally {
+    delete process.env[`${ENV_PREFIX}_HOME`];
+    delete process.env[`${ENV_PREFIX}_SOCK_DIR`];
+    process.env.HOME = realHome;
+    if (realLs !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = realLs;
+    if (realCsrf !== undefined) process.env.ANTIGRAVITY_CSRF_TOKEN = realCsrf;
+  }
 });

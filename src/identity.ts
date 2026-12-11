@@ -6,7 +6,7 @@ import { isT3App } from "./identity-t3.js";
 export { isT3App };
 import type { Harness, PeerRef } from "./types.js";
 
-const HARNESSES: Harness[] = ["claude", "codex", "pi", "t3", "human"];
+const HARNESSES: Harness[] = ["claude", "codex", "pi", "t3", "agy", "human"];
 
 
 export function parseHandle(h: string): PeerRef | null {
@@ -26,6 +26,7 @@ export function harnessOf(command: string): Exclude<Harness, "human"> | undefine
   if (b === "claude" || /\/claude\.app\/Contents\/MacOS\/claude(\s|$)/.test(command)) return "claude";
   if (b === "codex" || /\/bin\/codex(\s|$)/.test(exe)) return "codex";
   if (b === "pi" || /pi-coding-agent\/dist\/cli\.js$/.test(exe)) return "pi";
+  if (b === "agy" || /\/Antigravity\.app\/Contents\/Resources\/bin\/language_server(\s|$)/.test(command) || /(^|\s)--override_ide_name\s+antigravity(\s|$)/.test(command)) return "agy";
   return undefined;
 }
 
@@ -65,6 +66,8 @@ export async function resolveSelf(opts: SelfOpts = {}): Promise<PeerRef> {
   }
   const tid = opts.meta?.threadId ?? opts.meta?.["x-codex-turn-metadata"]?.thread_id;
   if (typeof tid === "string" && tid) return { harness: "codex", id: tid };
+  const cid = opts.meta?.conversationId ?? opts.meta?.conversation_id ?? opts.meta?.["x-antigravity-conversation-id"];
+  if (typeof cid === "string" && cid) return { harness: "agy", id: cid };
 
   const selfEnv = env[`${ENV_PREFIX}_SELF`] ? parseHandle(env[`${ENV_PREFIX}_SELF`]!) : null;
   const chain = (opts.ancestors ?? processAncestors)();
@@ -85,6 +88,7 @@ export async function resolveSelf(opts: SelfOpts = {}): Promise<PeerRef> {
     }
     if (h === "codex" && env.CODEX_THREAD_ID) return { harness: "codex", id: env.CODEX_THREAD_ID };
     if (h === "pi" && selfEnv?.harness === "pi") return selfEnv;
+    if (h === "agy" && env.ANTIGRAVITY_CONVERSATION_ID) return { harness: "agy", id: env.ANTIGRAVITY_CONVERSATION_ID };
     // Found the nearest harness but could not identify the session: stop rather than
     // mis-attribute to an outer harness whose env leaked in.
     return { harness: h, id: "unknown" };

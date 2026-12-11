@@ -7,7 +7,7 @@ const tilde = (p?: string) => (p && p.startsWith(homedir()) ? "~" + p.slice(home
 const same = (a: PeerRef, b: PeerRef) => a.harness === b.harness && a.id === b.id;
 
 export function renderPeers(peers: Peer[], self?: PeerRef): string {
-  if (!peers.length) return "No live sessions found (Claude Code, Codex, pi).";
+  if (!peers.length) return "No live sessions found (Claude Code, Codex, pi, T3 Code, Antigravity).";
   const rows = peers.map(p => [handleOf(p) + (self && same(p, self) ? " (you)" : ""), p.status, p.name ?? "", tilde(p.cwd)]);
   const w = [0, 1, 2].map(i => Math.max(...rows.map(r => r[i].length)));
   return rows.map(r => r.map((c, i) => (i < 3 ? c.padEnd(w[i]) : c)).join("  ").trimEnd()).join("\n");

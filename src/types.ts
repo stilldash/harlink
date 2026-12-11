@@ -1,4 +1,4 @@
-export type Harness = "claude" | "codex" | "pi" | "t3" | "human";
+export type Harness = "claude" | "codex" | "pi" | "t3" | "agy" | "human";
 
 export interface PeerRef {
   harness: Harness;
